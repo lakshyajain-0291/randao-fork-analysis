@@ -1,0 +1,127 @@
+---
+title: "Tutorial: add a new attack variant"
+license: "CC BY 4.0"
+---
+
+This page walks through adding a new attack variant to `randaosim`, using a
+toy variant as the worked example: **the adversary always misses slot 31**.
+It follows the checklist in
+[CONTRIBUTING.md](https://github.com/lakshyajain-0291/randao-fork-analysis/blob/main/CONTRIBUTING.md):
+a model with a docstring stating its assumptions, a test that pins its
+numbers, and a comparison against the baselines. The code on this page is
+executed, not just displayed: `quarto render` runs it when the site builds,
+and `tests/test_tutorial.py` runs the same cells on every `pytest` run.
+
+## The toy variant: always miss slot 31
+
+The adversary proposes every slot it holds, except slot 31 — the last slot of
+the epoch — which it always misses. It makes no choices and plays no RANDAO
+games: it just gives the slot up.
+
+Its share follows from linearity of expectation. Honest, it expects
+$32\alpha$ slots per epoch. It holds slot 31 with probability $\alpha$ and
+gives it up, so it keeps $32\alpha - \alpha = 31\alpha$ slots out of 32:
+
+```{python}
+from randaosim import selfish_mixing
+
+
+def miss_slot_31_share(alpha: float) -> float:
+    """Share of an adversary that always misses slot 31.
+
+    It holds slot 31 with probability ``alpha`` and gives it up, so it keeps
+    ``32 * alpha - alpha = 31 * alpha`` slots per epoch out of 32.
+    """
+    return 31 * alpha / 32
+```
+
+## Compare it with selfish mixing
+
+Missing a slot only pays if the sacrifice buys a choice. Selfish mixing
+misses tail slots to choose among $2^t$ RANDAO outputs, and the choice is
+worth more than the missed slots. Missing slot 31 buys no choice at all —
+the mix without the adversary's reveal is still uniform — so the toy should
+lose to honest play, while optimal selfish mixing gains:
+
+```{python}
+from IPython.display import Markdown, display
+
+alphas = [0.05, 0.10, 0.20, 0.30, 0.45]
+toy_shares = [miss_slot_31_share(a) for a in alphas]
+sm_shares = [selfish_mixing.solve(a).share for a in alphas]
+
+lines = [
+    "| α | Always miss slot 31 | Selfish mixing (optimal) | Honest |",
+    "|---|--------------------:|-------------------------:|-------:|",
+]
+for alpha, toy, sm in zip(alphas, toy_shares, sm_shares, strict=True):
+    assert toy < alpha < sm  # the toy loses to honest; selfish mixing gains
+    lines.append(f"| {alpha:.2f} | {100 * toy:.4f}% | {100 * sm:.4f}% | {100 * alpha:.2f}% |")
+display(Markdown("\n".join(lines)))
+```
+
+```{python}
+#| fig-cap: "Effective share of slots: always missing slot 31 loses to honest play, while optimal selfish mixing gains."
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots()
+ax.plot([100 * a for a in alphas], [100 * s for s in toy_shares], "o-", label="Always miss slot 31 (toy)")
+ax.plot([100 * a for a in alphas], [100 * s for s in sm_shares], "s-", label="Selfish mixing (optimal)")
+ax.plot([100 * a for a in alphas], [100 * a for a in alphas], "--", label="Honest")
+ax.set_xlabel("Adversarial stake α (%)")
+ax.set_ylabel("Effective share of slots (%)")
+ax.legend()
+```
+
+At $\alpha = 0.20$ the toy keeps 19.375% of slots, below its honest 20% and
+well below selfish mixing's 20.6777%.
+
+## Check it independently
+
+Every number needs a check. The formula above is exact, but here is the
+independent method the contributing guide asks for: a Monte Carlo that draws
+each epoch's slots directly. The 31 slots other than slot 31 are held
+independently with probability $\alpha$; slot 31 always contributes 0.
+
+```{python}
+import numpy as np
+
+rng = np.random.default_rng(7)
+n_epochs = 200_000
+alpha = 0.20
+slots = rng.binomial(31, alpha, size=n_epochs)
+mc_share = slots.mean() / 32
+mc_stderr = slots.std(ddof=1) / np.sqrt(n_epochs) / 32
+exact = miss_slot_31_share(alpha)
+assert abs(mc_share - exact) < 3 * mc_stderr
+print(
+    f"Monte Carlo share at α = {alpha}: {100 * mc_share:.4f}% "
+    f"(± {100 * mc_stderr:.4f}%), exact {100 * exact:.4f}%"
+)
+```
+
+## Adding a real variant
+
+A real variant follows the same steps, with its code in the package instead
+of on this page:
+
+1. **Model.** Put it in `src/randaosim/` with a docstring that states its
+   assumptions, following the pattern of `selfish_mixing` and `forking`.
+   Keep the package small: numpy and matplotlib only, and seed every random
+   number generator.
+2. **Test.** Add tests in `tests/` that pin the variant to a published value,
+   or to an independent method as above. Never loosen a tolerance to make a
+   test pass; if a number stops reproducing, record it in the README's
+   "Fidelity" section instead.
+3. **Figure.** If it changes a figure, add or update a function in `plots.py`
+   and run `scripts/make_figures.py`.
+4. **Notebook.** If it reproduces something from a paper, add a section to
+   `notebooks/reproduce.ipynb`.
+5. **Page.** If it deserves a write-up, add a page here: list it under
+   `render` and the navbar in `_quarto.yml`. CI renders the site, so the
+   page's code runs on every pull request.
+
+The lesson of the toy is the question to ask of any variant: **what does the
+sacrifice buy?** Selfish mixing pays for its missed slots with a choice among
+RANDAO outputs. A variant that gives slots up for nothing, like this one,
+can only lose.

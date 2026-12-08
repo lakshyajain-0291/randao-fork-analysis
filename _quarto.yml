@@ -4,6 +4,7 @@ project:
   render:
     - index.qmd
     - post/index.qmd
+    - post/tutorial.qmd
 
 website:
   title: "Forking the RANDAO"
@@ -14,6 +15,8 @@ website:
     left:
       - href: post/index.qmd
         text: Post
+      - href: post/tutorial.qmd
+        text: Tutorial
       - href: "https://github.com/lakshyajain-0291/randao-fork-analysis/blob/main/notebooks/reproduce.ipynb"
         text: Notebook
     right:

@@ -28,3 +28,17 @@ jobs:
       - name: Execute the notebook
         if: matrix.python-version == '3.12'
         run: jupyter nbconvert --to notebook --execute notebooks/reproduce.ipynb --output-dir /tmp/nb
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e '.[dev]'
+      - run: python -m ipykernel install --user --name python3
+      - uses: quarto-dev/quarto-actions/setup@v2
+      - name: Render the site (executes the tutorial page's code)
+        run: quarto render

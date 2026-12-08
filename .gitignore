@@ -10,4 +10,7 @@ __pycache__/
 **/*.quarto_ipynb
 .ruff_cache/
 _site/
+post/tutorial_files/
 .venv/
+
+/.quarto/
