@@ -120,16 +120,22 @@ def epoch_outcomes(alpha: float, m: int) -> Outcome:
 
 
 def _expected_max_with_sacrifices(xs: np.ndarray, cdf: np.ndarray, multiplicity: dict[int, int]) -> float:
-    """E[max over outcomes of (X - k)], with ``multiplicity[k]`` i.i.d. outcomes of sacrifice k."""
+    """E[max over outcomes of (X - k)], with ``multiplicity[k]`` i.i.d. outcomes of sacrifice k.
 
-    def F(x: np.ndarray) -> np.ndarray:
-        i = np.searchsorted(xs, x, side="right")
-        return np.where(i > 0, cdf[np.maximum(i - 1, 0)], 0.0)
-
-    cand = np.unique(np.concatenate([xs - k for k in multiplicity]))
-    G = np.ones_like(cand)
-    for k, n in multiplicity.items():
-        G = G * F(cand + k) ** n
+    Vectorised over the sacrifice values: one candidate grid, one ``searchsorted``
+    for the whole shifted grid, and a weighted log-sum for the product
+    ``prod_k F(x + k) ** multiplicity[k]``.
+    """
+    ks = np.array(sorted(multiplicity))
+    ns = np.array([multiplicity[int(k)] for k in ks], dtype=float)
+    cand = np.unique(np.concatenate([xs - k for k in ks]))
+    grid = cand[:, None] + ks
+    idx = np.searchsorted(xs, grid, side="right")
+    F = np.where(idx > 0, cdf[np.maximum(idx - 1, 0)], 0.0)
+    logF = np.where(F > 0, np.log(np.where(F > 0, F, 1.0)), 0.0)
+    logG = logF @ ns
+    logG = np.where((F == 0) @ ns > 0, -np.inf, logG)
+    G = np.exp(logG)
     pmf = np.diff(np.concatenate([[0.0], G]))
     return float((cand * pmf).sum())
 

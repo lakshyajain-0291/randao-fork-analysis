@@ -4,6 +4,8 @@ Never loosen a tolerance to make a test pass: if a number stops reproducing, rec
 README's "Fidelity" section instead.
 """
 
+import time
+
 import numpy as np
 import pytest
 
@@ -27,6 +29,14 @@ TABLE2 = {
 @pytest.mark.parametrize("alpha", sorted(TABLE2))
 def test_selfish_mixing_matches_table2(alpha):
     assert 100 * selfish_mixing.solve(alpha).share == pytest.approx(TABLE2[alpha][0], abs=1e-4)
+
+
+def test_solving_all_table2_alphas_takes_under_one_second():
+    selfish_mixing.solve.cache_clear()
+    start = time.perf_counter()
+    for alpha in sorted(TABLE2):
+        selfish_mixing.solve(alpha)
+    assert time.perf_counter() - start < 1.0
 
 
 @pytest.mark.parametrize("alpha", sorted(TABLE2))

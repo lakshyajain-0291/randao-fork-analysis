@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-from math import comb
 
 import numpy as np
 
@@ -49,19 +48,38 @@ class Result:
     iterations: int
 
 
-def _expected_max(xs: np.ndarray, cdf: np.ndarray, t: int) -> float:
-    """E[max over k in 0..t, over C(t,k) i.i.d. draws, of (X - k)] for X with sorted support xs."""
+def _expected_max_all(xs: np.ndarray, cdf: np.ndarray, L: int) -> np.ndarray:
+    """E[max over k in 0..t, over C(t,k) i.i.d. draws, of (X - k)] for every t in 0..L.
 
-    def F(x: np.ndarray) -> np.ndarray:
-        i = np.searchsorted(xs, x, side="right")
-        return np.where(i > 0, cdf[np.maximum(i - 1, 0)], 0.0)
+    Vectorised with numpy broadcasting: no Python loop over k or t.
 
-    candidates = np.unique(np.concatenate([xs - k for k in range(t + 1)]))
-    G = np.ones_like(candidates)
-    for k in range(t + 1):
-        G = G * F(candidates + k) ** comb(t, k)
-    pmf = np.diff(np.concatenate([[0.0], G]))
-    return float((candidates * pmf).sum())
+    Write G_t(x) = prod_k F(x + k) ** comb(t, k), the CDF of that maximum. Pascal's
+    rule gives G_{t+1}(x) = G_t(x) * G_t(x + 1), so every G_t is built from
+    G_0 = F by repeated elementwise multiplies on one shared grid. The grid is the
+    set of integer-plus-offset points ``m + frac`` (``frac`` the distinct fractional
+    parts of ``xs``): X is an integer plus a relative value, so every jump point
+    ``xs - k`` and every point the recurrence reads (``xs + d``, ``|d| <= L``) is
+    on it, and in row-major order it is sorted with a ``+1`` shift of one row.
+    Expectations come from the tail sum ``E[Y] = c_last - sum_j (c_{j+1} - c_j)
+    * G_t(c_j)`` over the sorted grid; the top row sits above max(xs), so G = 1
+    there and the clipped shift there is exact.
+    """
+    fracs = np.unique(xs - np.floor(xs))
+    m_lo = int(np.floor(xs.min())) - L
+    m_hi = int(np.ceil(xs.max())) + L + 1
+    n_frac = len(fracs)
+    grid = (np.arange(m_lo, m_hi + 1)[:, None] + fracs[None, :]).ravel()
+    n_grid = len(grid)
+    idx = np.searchsorted(xs, grid, side="right")
+    g = np.where(idx > 0, cdf[np.maximum(idx - 1, 0)], 0.0)  # G_0 = F on the grid
+    shift = np.minimum(np.arange(n_grid) + n_frac, n_grid - 1)
+    cols = np.empty((n_grid, L + 1))
+    cols[:, 0] = g
+    for t in range(L):
+        g = g * g[shift]
+        cols[:, t + 1] = g
+    dc = np.diff(grid)
+    return grid[-1] - (dc[:, None] * cols[:-1]).sum(axis=0)
 
 
 @lru_cache(maxsize=512)
@@ -85,7 +103,7 @@ def solve(alpha: float, L: int = EPOCH_LENGTH, tol: float = 1e-12, max_iter: int
         X = C + T + v[T]
         order = np.argsort(X, kind="stable")
         xs, cdf = X[order], np.cumsum(P[order])
-        new_v = np.array([_expected_max(xs, cdf, t) for t in range(L + 1)])
+        new_v = _expected_max_all(xs, cdf, L)
         g = new_v[0]
         new_v -= g
         converged = np.max(np.abs(new_v - v)) < tol
