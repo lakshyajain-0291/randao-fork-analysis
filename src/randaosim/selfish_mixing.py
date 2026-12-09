@@ -49,17 +49,37 @@ class Result:
     iterations: int
 
 
-def _expected_max(xs: np.ndarray, cdf: np.ndarray, t: int) -> float:
+def _log_cdf(ps: np.ndarray) -> np.ndarray:
+    """Log-CDF lookup table of length ``len(ps) + 1`` indexed by ``searchsorted(..., side="right")``.
+
+    Uses ``log1p(-sf)`` from the upper tail where ``F(x) >= 0.5`` so values arbitrarily close to 1
+    neither round to 1.0 nor exceed 1.0 before raising to ``comb(t, k)``.
+    """
+    cdf = np.cumsum(ps)
+    sf = np.cumsum(ps[::-1])[::-1]
+    out = np.empty(len(ps) + 1, dtype=float)
+    out[0] = -np.inf
+    out[-1] = 0.0
+    if len(ps) > 1:
+        c = cdf[:-1]
+        s = sf[1:]
+        upper = s <= 0.5
+        out[1:-1] = np.where(
+            upper,
+            np.log1p(-np.where(upper, s, 0.0)),
+            np.where(c > 0.0, np.log(np.where(c > 0.0, c, 1.0)), -np.inf),
+        )
+    return out
+
+
+def _expected_max(xs: np.ndarray, log_cdf: np.ndarray, t: int) -> float:
     """E[max over k in 0..t, over C(t,k) i.i.d. draws, of (X - k)] for X with sorted support xs."""
-
-    def F(x: np.ndarray) -> np.ndarray:
-        i = np.searchsorted(xs, x, side="right")
-        return np.where(i > 0, cdf[np.maximum(i - 1, 0)], 0.0)
-
     candidates = np.unique(np.concatenate([xs - k for k in range(t + 1)]))
-    G = np.ones_like(candidates)
+    log_G = np.zeros_like(candidates, dtype=float)
     for k in range(t + 1):
-        G = G * F(candidates + k) ** comb(t, k)
+        idx = np.searchsorted(xs, candidates + k, side="right")
+        log_G += float(comb(t, k)) * log_cdf[idx]
+    G = np.exp(log_G)
     pmf = np.diff(np.concatenate([[0.0], G]))
     return float((candidates * pmf).sum())
 
@@ -84,8 +104,8 @@ def solve(alpha: float, L: int = EPOCH_LENGTH, tol: float = 1e-12, max_iter: int
             raise RuntimeError(f"value iteration did not converge in {max_iter} iterations (alpha={alpha})")
         X = C + T + v[T]
         order = np.argsort(X, kind="stable")
-        xs, cdf = X[order], np.cumsum(P[order])
-        new_v = np.array([_expected_max(xs, cdf, t) for t in range(L + 1)])
+        xs, log_cdf = X[order], _log_cdf(P[order])
+        new_v = np.array([_expected_max(xs, log_cdf, t) for t in range(L + 1)])
         g = new_v[0]
         new_v -= g
         converged = np.max(np.abs(new_v - v)) < tol

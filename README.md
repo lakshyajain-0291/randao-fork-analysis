@@ -55,7 +55,7 @@ What reproduces and what does not (paper numbering follows the January 2025 ePri
 | Table 2, SM + forking column (EAS(6,2)) | **Not reproduced.** We model only the `AH·A` fork. With a larger selfish-mixing tail cap our numbers converge above selfish mixing but well below the paper (α = 0.40: 43.11% vs 47.49%) |
 | Figures 7, 8, 11, 12 | Analogues for our smaller model only (action mix, throughput loss); not comparable to EAS(6,2) |
 | Figures 9, 10, 13; Tables 3–5 (mainnet data) | Out of scope; see the [authors' repository](https://github.com/nagyabi/forking_randao_manipulation) |
-| Selfish mixing with epochs longer than 32 slots | Does not converge (floating-point precision, as Alpturer & Weinberg note) |
+| Selfish mixing with epochs longer than 32 slots | Converges (e.g. `L = 64` for α = 0.05–0.45, tested) using log-space CDF evaluation |
 
 ## Related code
 
