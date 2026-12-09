@@ -165,12 +165,8 @@ def proposer_boost(p_boosts=(0.2, 0.3, 0.4, 0.5), alpha=0.3):
     return fig
 
 
-def epoch_length(Ls=(8, 16, 32), alphas=None):
-    """Selfish-mixing extra share for different epoch lengths (cf. Alpturer & Weinberg, Fig 4).
-
-    L > 32 is left out: the CDF powers lose floating-point precision there and value iteration
-    does not converge (the same instability Alpturer & Weinberg describe).
-    """
+def epoch_length(Ls=(8, 16, 32, 64), alphas=None):
+    """Selfish-mixing extra share for different epoch lengths (cf. Alpturer & Weinberg, Fig 4)."""
     alphas = np.round(np.arange(0.05, 0.451, 0.05), 3) if alphas is None else np.asarray(alphas)
     fig, ax = plt.subplots(figsize=(7, 4.5))
     for L in Ls:
